@@ -322,14 +322,16 @@ def validate_args(args: argparse.Namespace) -> None:
     if args.load is None:
         raise ValueError(
             "PithRL doesn't support a run without --load: PithTrain builds the model from the "
-            "HuggingFace config alone, so the weights come only from the checkpoint. Training "
-            "from random initialization is the pretrain_lm task of PithTrain."
+            "HuggingFace config alone, so the weights come only from the checkpoint under --load or "
+            "from training.hf_import_path. Training from random initialization is the pretrain_lm "
+            "task of PithTrain."
         )
-    if not os.path.isdir(os.path.join(args.load, "torch-dcp")):
+    if not os.path.isdir(os.path.join(args.load, "torch-dcp")) and cfg.training.hf_import_path is None:
         raise ValueError(
-            f"--load {args.load} does not contain a torch-dcp/ directory. It names the "
-            f"checkpoint root and the newest step under it is loaded, so the same flag resumes a "
-            f"preempted run. Checkpoints come from the PithTrain converter."
+            f"--load {args.load} does not contain a torch-dcp/ directory and training.hf_import_path "
+            f"is not set. --load names the checkpoint root and the newest step under it is loaded, so "
+            f"the same flag resumes a preempted run; a run without a checkpoint yet takes its weights "
+            f"from the HuggingFace checkpoint training.hf_import_path names."
         )
 
     for name in ("global_batch_size", "max_steps", "micro_batch_size", "save_location", "save_interval"):

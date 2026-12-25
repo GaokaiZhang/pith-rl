@@ -1,12 +1,13 @@
 # PithTrain backend
 
-Train Qwen3-30B-A3B-Base with [PithTrain](https://github.com/mlc-ai/pith-train) as the training backend,
-on two nodes of eight H200 GPUs under SLURM.
+Train Qwen3-30B-A3B-Base or GLM-4.7-Flash with [PithTrain](https://github.com/mlc-ai/pith-train) as the
+training backend, on two nodes of eight H200 GPUs under SLURM.
 
 | | |
 | :--- | :--- |
-| `run-qwen3-30B-A3B-rl.sh` | GRPO on dapo-math-17k, evaluated on AIME 2024; `ASYNC=1` for asynchronous RL |
-| `rl_qwen3_30b_a3b.py` | the PithTrain config of the RL run: mesh, optimizer, sequence length |
+| `run-rl.sh` | GRPO on dapo-math-17k, evaluated on AIME 2024; `MODEL=glm-4.7-flash` for GLM-4.7-Flash, `ASYNC=1` for asynchronous RL |
+| `rl_qwen3_30b_a3b.py` | the PithTrain config of the Qwen3 run: mesh, optimizer, sequence length |
+| `rl_glm_4_7_flash.py` | the same for GLM-4.7-Flash, whose multi-token-prediction layer the run trains |
 | `slurm_launch.sh` | forms the ray cluster across the nodes of a SLURM step and runs the example |
 | `dcp_to_hf.py` | converts a trained PithTrain checkpoint into a HuggingFace checkpoint |
 
@@ -39,20 +40,20 @@ The scripts read data and checkpoints from `$WORKSPACE`:
 
 ```
 $WORKSPACE/
-├── checkpoints/qwen3-30b-a3b-base/
-│   ├── hf-import/              # HuggingFace weights
-│   └── torch-dcp/00000000/     # the same weights as a PithTrain checkpoint
+├── checkpoints/
+│   ├── qwen3-30b-a3b-base/hf-import/   # HuggingFace weights
+│   └── glm-4.7-flash/hf-import/
 └── datasets/
     ├── dapo-math-17k.jsonl
     └── aime-2024.jsonl
 ```
 
-- **Checkpoint**: PithTrain's [convert_checkpoint](https://github.com/mlc-ai/pith-train/tree/74e8974/examples/convert_checkpoint)
-  example downloads Qwen3-30B-A3B-Base and writes both directories under the PithTrain checkout's
-  `workspace/checkpoints/`. Run it there, then move or link the result into `$WORKSPACE/checkpoints/`:
+- **Checkpoint**: the HuggingFace weights. A run whose `--load` directory holds no checkpoint yet
+  streams them into the model through PithTrain's HF loader (`training.hf_import_path` in the config);
+  from the first save on, `--load` resumes the run's own checkpoint.
   ```bash
-  (cd ~/pith-train && bash examples/convert_checkpoint/launch.sh qwen3-30b-a3b-base)
-  ln -s ~/pith-train/workspace/checkpoints/qwen3-30b-a3b-base $WORKSPACE/checkpoints/
+  hf download Qwen/Qwen3-30B-A3B-Base --local-dir $WORKSPACE/checkpoints/qwen3-30b-a3b-base/hf-import
+  hf download zai-org/GLM-4.7-Flash --local-dir $WORKSPACE/checkpoints/glm-4.7-flash/hf-import
   ```
 - **Data**:
   ```bash
@@ -69,6 +70,9 @@ export WORKSPACE=/path/to/workspace
 srun --jobid=<id> -N2 --ntasks-per-node=1 --gpus-per-node=8 -W 0 examples/pithtrain/slurm_launch.sh
 ```
 
+- `MODEL=glm-4.7-flash` trains GLM-4.7-Flash with `--enable-mtp-training`. The engines decode with its
+  multi-token-prediction layer as their EAGLE draft (3 steps, top-1, 4 draft tokens, as the model card
+  serves it), and every weight sync carries the trained layer to the draft.
 - `ASYNC=1` runs asynchronous RL: the trainer on one node, two SGLang engines on the other, generating
   while the trainer steps.
 - `TRAIN_NODES=1` trains on one node (PP=2, EP=4) colocated with the engines; launch it with `-N1`.

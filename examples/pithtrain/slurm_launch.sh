@@ -13,7 +13,7 @@ SENTINEL=logging/.pithtrain-$SLURM_JOB_ID.$SLURM_STEP_ID.done
 
 if [ "$SLURM_NODEID" = 0 ]; then
     rm -f "$SENTINEL"
-    bash examples/pithtrain/run-qwen3-30B-A3B-rl.sh
+    bash examples/pithtrain/run-rl.sh
     rc=$?
     touch "$SENTINEL"
     exit $rc

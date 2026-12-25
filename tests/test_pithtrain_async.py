@@ -16,7 +16,6 @@ Parts 2 and 3 import PithTrain and are skipped without it.
 
 from __future__ import annotations
 
-import __future__
 import argparse
 import ast
 import copy
@@ -62,6 +61,7 @@ def _rl_args(tmp_path, **overrides):
         micro_batch_size=None,
         save_location=None,
         save_interval=None,
+        hf_import_path=None,
     )
     args = _Args(
         pithtrain=SimpleNamespace(distributed=SimpleNamespace(context_parallel_size=1), training=training),
@@ -372,7 +372,7 @@ class ResumeGuardsTest(unittest.TestCase):
                 method.decorator_list = []
             namespace["Base"] = base
             exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])),
-                         str(root / path), "exec", flags=__future__.annotations.compiler_flag), namespace)
+                         str(root / path), "exec", flags=annotations.compiler_flag), namespace)
             return namespace[class_name]
 
         resume_cls = methods("slime/ray/training_recovery.py", "TrainingResume", {"apply"},
@@ -400,7 +400,7 @@ class ResumeGuardsTest(unittest.TestCase):
         runtime = {name: mock.MagicMock() for name in (
             "dist", "distributed", "init_tracking", "TrainProfiler", "setup_logging",
             "setup_torch_runtime", "setup_device_mesh", "setup_training", "min_chunks",
-            "load_checkpoint", "clear_memory", "training", "precompute_fp8_param_scales",
+            "load_checkpoint", "load_hf_into_model", "clear_memory", "training", "precompute_fp8_param_scales",
         )}
         runtime.update(Path=Path, os=SimpleNamespace(environ={"LOCAL_RANK": "0"}),
                        validate_load=validate_load, validate_start_id=validate_start_id)
@@ -419,8 +419,8 @@ class ResumeGuardsTest(unittest.TestCase):
                 with self.subTest(step=step, reused=reused, version=serving_version, colocate=colocate):
                     args = SimpleNamespace(
                         load="checkpoint", start_rollout_id=None, debug_rollout_only=False,
-                        pithtrain=SimpleNamespace(distributed=None), use_rollout_routing_replay=False,
-                        colocate=colocate, offload_train=False,
+                        pithtrain=SimpleNamespace(distributed=None, training=SimpleNamespace(hf_import_path=None)),
+                        use_rollout_routing_replay=False, colocate=colocate, offload_train=False,
                     )
                     manager = manager_cls()
                     manager.pause_rollout_admission = lambda: False
@@ -438,13 +438,19 @@ class ResumeGuardsTest(unittest.TestCase):
                         configuration = manager.register_training_actors("actor", [], args)
                     vars(args).update(configuration)
                     self.assertEqual(args.update_weight_start_version, serving_version if reused else 0)
-                    runtime["find_checkpoint"] = lambda path: step
+                    runtime["find_checkpoint"] = mock.Mock(return_value=step)
                     actor = actor_cls()
                     runtime["load_checkpoint"].reset_mock()
                     if step is None:
                         # Nothing under --load would train the random init; the backend has no other weights.
                         with self.assertRaisesRegex(FileNotFoundError, "no complete checkpoint"):
                             actor.init(args, "actor")
+                        runtime["load_checkpoint"].assert_not_called()
+                        # Named a HuggingFace checkpoint, the run streams its weights in and starts at step 0.
+                        args.pithtrain.training.hf_import_path = Path("hf-import")
+                        runtime["load_hf_into_model"].reset_mock()
+                        self.assertEqual(actor_cls().init(args, "actor"), 0)
+                        runtime["load_hf_into_model"].assert_called_once_with(Path("hf-import"), runtime["training"].model)
                         runtime["load_checkpoint"].assert_not_called()
                         continue
                     self.assertEqual(actor.init(args, "actor"), step)
@@ -454,8 +460,12 @@ class ResumeGuardsTest(unittest.TestCase):
 
     def test_start_and_cursor_guards(self):
         from types import SimpleNamespace
+
         from slime.backends.pithtrain_utils.checkpoint_validation import (
-            requires_async_cursor, validate_async_cursor, validate_load, validate_start_id,
+            requires_async_cursor,
+            validate_async_cursor,
+            validate_load,
+            validate_start_id,
         )
 
         args = SimpleNamespace(
@@ -465,6 +475,7 @@ class ResumeGuardsTest(unittest.TestCase):
         )
         validate_load(args, 0)
         validate_load(SimpleNamespace(load=None), None)  # no --load: the random init is asked for
+        validate_load(args, None, Path("hf-import"))  # no checkpoint yet: the HuggingFace weights start the run
         with self.assertRaisesRegex(FileNotFoundError, "checkpoint"):
             validate_load(args, None)
         self.assertTrue(requires_async_cursor(args))

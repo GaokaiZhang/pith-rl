@@ -1,18 +1,22 @@
 #!/bin/bash
-# Qwen3-30B-A3B-Base GRPO on dapo-math-17k with the PithTrain backend.
+# GRPO on dapo-math-17k with the PithTrain backend. MODEL=qwen3-30b-a3b-base (default) trains
+# Qwen3-30B-A3B-Base, MODEL=glm-4.7-flash GLM-4.7-Flash.
 # 2 nodes x 8 H200, colocated, PP=2 under DualPipeV, EP=8, trainer resident on the GPU. 512 steps
 # of 64 prompts x 8 samples, one optimizer step each, 8k responses, AIME 2024 evaluated every 8 steps.
 # TRAIN_NODES=1 trains on one node at PP=2, EP=4. ASYNC=1 trains on one node (PP=2, EP=4) and
-# generates on a second. The mesh, optimizer and sequence length are in rl_qwen3_30b_a3b.py.
+# generates on a second. The mesh, optimizer and sequence length are in rl_<model>.py.
 #
 # The run is resumable. --load and --save name the same directory and the newest step under its
 # torch-dcp/ is loaded, so a relaunch continues from the last checkpoint and so does the step
-# counter; WANDB_RUN_ID and WANDB_RESUME reattach the same wandb run. PithTrain takes its initial
-# weights from --load as well, so the directory starts with the base checkpoint linked in as step 0.
+# counter; WANDB_RUN_ID and WANDB_RESUME reattach the same wandb run. A directory without a
+# checkpoint starts from the HuggingFace weights training.hf_import_path names in the config.
+#
+# GLM-4.7-Flash declares a multi-token-prediction layer, which PithTrain trains (--enable-mtp-training)
+# and the engines decode with as their EAGLE draft, so every sync hands the trained layer to the draft.
 #
 # Launch from the root of this repository, inside a SLURM allocation of two nodes:
 # srun --jobid=<id> -N2 --ntasks-per-node=1 --gpus-per-node=8 -W 0 examples/pithtrain/slurm_launch.sh
-# ASYNC=1 srun --jobid=<id> -N2 --ntasks-per-node=1 --gpus-per-node=8 -W 0 examples/pithtrain/slurm_launch.sh
+# MODEL=glm-4.7-flash ASYNC=1 srun --jobid=<id> -N2 --ntasks-per-node=1 --gpus-per-node=8 -W 0 examples/pithtrain/slurm_launch.sh
 
 set -euo pipefail
 
@@ -20,19 +24,21 @@ export OMP_NUM_THREADS=8
 export PYTHONUNBUFFERED=1
 
 WORKSPACE=${WORKSPACE:?point at the workspace root holding checkpoints/ and datasets/}
+MODEL=${MODEL:-qwen3-30b-a3b-base}
 ASYNC=${ASYNC:-0}
 TRAIN_NODES=${TRAIN_NODES:-2}
-RUN=qwen3-math-pithtrain
+case $MODEL in
+    qwen3-30b-a3b-base) CFG_MODULE=examples.pithtrain.rl_qwen3_30b_a3b; RUN=qwen3-math ;;
+    glm-4.7-flash) CFG_MODULE=examples.pithtrain.rl_glm_4_7_flash; RUN=glm47-math ;;
+    *) echo "MODEL=$MODEL: expected qwen3-30b-a3b-base or glm-4.7-flash" >&2; exit 2 ;;
+esac
 if [ "$ASYNC" = 1 ]; then
     TRAIN_NODES=1
-    RUN=qwen3-math-async-pithtrain
+    RUN=$RUN-async
 fi
-RUN=${RUN_NAME:-$RUN}
-PITHTRAIN_CFG=examples.pithtrain.rl_qwen3_30b_a3b.cfg
-if [ "$TRAIN_NODES" = 1 ]; then PITHTRAIN_CFG=examples.pithtrain.rl_qwen3_30b_a3b.one_node_cfg; fi
-
-mkdir -p $WORKSPACE/checkpoints/$RUN/torch-dcp
-ln -sfn $WORKSPACE/checkpoints/qwen3-30b-a3b-base/torch-dcp/00000000 $WORKSPACE/checkpoints/$RUN/torch-dcp/00000000
+RUN=${RUN_NAME:-$RUN-pithtrain}
+PITHTRAIN_CFG=$CFG_MODULE.cfg
+if [ "$TRAIN_NODES" = 1 ]; then PITHTRAIN_CFG=$CFG_MODULE.one_node_cfg; fi
 
 declare -A RL_CONFIG
 RL_CONFIG[prompt-data]=$WORKSPACE/datasets/dapo-math-17k.jsonl
@@ -78,9 +84,19 @@ SGLANG_CONFIG[sglang-mem-fraction-static]=0.45
 SGLANG_CONFIG[sglang-context-length]=8704
 SGLANG_CONFIG[sglang-allow-auto-truncate]=true
 
+# The MTP layer of GLM-4.7-Flash: trained on the last pipeline stage, and the EAGLE draft of the
+# engines, which SGLang loads from the same checkpoint. The speculation depth is the model card's.
+if [ "$MODEL" = glm-4.7-flash ]; then
+    RL_CONFIG[enable-mtp-training]=true
+    SGLANG_CONFIG[sglang-speculative-algorithm]=EAGLE
+    SGLANG_CONFIG[sglang-speculative-num-steps]=3
+    SGLANG_CONFIG[sglang-speculative-eagle-topk]=1
+    SGLANG_CONFIG[sglang-speculative-num-draft-tokens]=4
+fi
+
 declare -A WANDB_CONFIG
 WANDB_CONFIG[use-wandb]=true
-WANDB_CONFIG[wandb-project]=pithrl-qwen3-30b-a3b
+WANDB_CONFIG[wandb-project]=pithrl-$MODEL
 WANDB_CONFIG[wandb-group]=$RUN
 WANDB_CONFIG[disable-wandb-random-suffix]=true
 

@@ -24,6 +24,7 @@ from pithtrain.kernels import tune_kernels
 from pithtrain.modules.checkpoint import find_checkpoint, load_checkpoint, save_checkpoint
 from pithtrain.modules.distributed import setup_device_mesh, setup_torch_runtime
 from pithtrain.modules.fp8_param_gather import precompute_fp8_param_scales
+from pithtrain.modules.hf_loader import load_hf_into_model
 from pithtrain.modules.logging import setup_logging
 from pithtrain.modules.optimizer import clip_grad_norm
 from pithtrain.modules.training import offload_training_state, reload_training_state, setup_training
@@ -42,9 +43,9 @@ from slime.utils.memory_utils import clear_memory, print_memory
 from slime.utils.misc import Box
 from slime.utils.types import RolloutBatch
 
+from .checkpoint_validation import validate_load, validate_start_id
 from .data import get_microbatches
 from .loss import compute_advantages_and_returns, get_sum_of_sample_mean, make_policy_objective, make_sft_objective
-from .checkpoint_validation import validate_load, validate_start_id
 from .routing_replay import RoutingReplay
 from .update_weight_distributed import UpdateWeightFromDistributed
 from .update_weight_tensor import UpdateWeightToTensor
@@ -139,13 +140,17 @@ class PithTrainRayActor(TrainRayActor):
         self.data_parallel_group = distributed.attn_mesh["dp", "cp"]._flatten().get_group()
 
         # save_model stores rollout_id + 1, so the latest step is the next rollout to run. slime starts
-        # the rollout loop there unless --start-rollout-id is passed.
+        # the rollout loop there unless --start-rollout-id is passed. A run whose --load holds no
+        # checkpoint yet streams its weights from the HuggingFace checkpoint, as pretrain_lm does.
+        hf_import_path = self.cfg.training.hf_import_path
         rollout_id = find_checkpoint(Path(args.load)) if args.load is not None else None
-        validate_load(args, rollout_id)
+        validate_load(args, rollout_id, hf_import_path)
         if rollout_id is not None:
             load_checkpoint(Path(args.load), rollout_id)
-            if training.fp8:
-                precompute_fp8_param_scales()
+        elif hf_import_path is not None:
+            load_hf_into_model(hf_import_path, training.model)
+        if training.fp8 and (rollout_id is not None or hf_import_path is not None):
+            precompute_fp8_param_scales()
         start_rollout_id = rollout_id or 0
         validate_start_id(args, start_rollout_id)
 

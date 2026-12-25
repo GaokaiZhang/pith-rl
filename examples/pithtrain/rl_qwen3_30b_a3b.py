@@ -48,6 +48,8 @@ def make_cfg(expert_parallel_size: int) -> PithTrainActorCfg:
     cfg.distributed.expert_parallel_size = expert_parallel_size
     training = cfg.training
     training.model = Path(os.environ.get("WORKSPACE", "workspace"), "checkpoints/qwen3-30b-a3b-base/hf-import")
+    # The same directory supplies the initial weights of a run whose --load holds no checkpoint yet.
+    training.hf_import_path = training.model
     training.optimizer = partial(make_adamw_optimizer, weight_decay=0.1)
     training.scheduler = make_constant_scheduler
     training.lr = 1.0e-6

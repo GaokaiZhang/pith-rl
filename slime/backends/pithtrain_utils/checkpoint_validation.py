@@ -17,11 +17,14 @@ def requires_async_cursor(args):
     )
 
 
-def validate_load(args, loaded_step):
+def validate_load(args, loaded_step, hf_import_path=None):
     # The PithTrain backend has no --ref-load: the weights of a run come from the checkpoint under
-    # --load and from nothing else. Without one the model trains from its random init.
-    if args.load is not None and loaded_step is None:
-        raise FileNotFoundError(f"--load {args.load} holds no complete checkpoint under torch-dcp/")
+    # --load or, while it holds none, from the HuggingFace checkpoint training.hf_import_path names,
+    # and from nothing else. Without either the model trains from its random init.
+    if args.load is not None and loaded_step is None and hf_import_path is None:
+        raise FileNotFoundError(
+            f"--load {args.load} holds no complete checkpoint under torch-dcp/ and training.hf_import_path is not set"
+        )
 
 
 def validate_start_id(args, loaded_step):
