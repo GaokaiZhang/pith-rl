@@ -224,7 +224,7 @@ def test_num_requests_includes_disaggregated_and_inflight_queues():
 def test_abort_retries_load_failure_until_idle(monkeypatch):
     calls = 0
 
-    async def abort_once(url, request_timeout):
+    async def abort_once(url, request_timeout, headers=None):
         return None
 
     async def get_load(url, request_timeout):
@@ -341,6 +341,25 @@ def test_http_transport_preserves_streams_timeouts_and_connection_budget(concurr
         assert active == 0
 
     asyncio.run(check())
+
+
+@pytest.mark.unit
+def test_abort_sends_the_admin_headers(monkeypatch):
+    """SGLang 1.0 answers /abort_request with 401 once an admin key is set and the request carries none."""
+    seen = []
+
+    async def post(url, payload, **kwargs):
+        seen.append(kwargs.get("headers"))
+
+    async def get(url, **kwargs):
+        return {"num_running_reqs": 0, "num_waiting_reqs": 0}
+
+    monkeypatch.setattr(server_control, "post", post)
+    monkeypatch.setattr(server_control, "get", get)
+    headers = server_control.admin_headers(SimpleNamespace(sglang_admin_api_key="k"))
+    asyncio.run(server_control.abort_server_until_idle("http://engine", retry_interval=0, timeout=1, headers=headers))
+    assert seen == [{"Authorization": "Bearer k"}]
+    assert server_control.admin_headers(SimpleNamespace()) == {}
 
 
 if __name__ == "__main__":

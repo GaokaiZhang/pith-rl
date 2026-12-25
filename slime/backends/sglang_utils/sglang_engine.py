@@ -12,7 +12,7 @@ from sglang.srt.utils import kill_process_tree
 from urllib3.exceptions import NewConnectionError
 
 from slime.backends.sglang_utils.external import get_server_info
-from slime.backends.sglang_utils.server_control import unregister_worker
+from slime.backends.sglang_utils.server_control import admin_headers, unregister_worker
 from slime.ray.ray_actor import RayActor
 from slime.utils import accelerator
 from slime.utils.http_utils import get_host_info
@@ -268,9 +268,7 @@ class SGLangEngine(RayActor):
         return response.json()
 
     def _admin_headers(self) -> dict[str, str]:
-        """Bearer token of the management endpoints. SGLang 1.0 refuses them without one."""
-        key = getattr(self.args, "sglang_admin_api_key", None)
-        return {"Authorization": f"Bearer {key}"} if key else {}
+        return admin_headers(self.args)
 
     def health_generate(self, timeout: float = 5.0) -> bool:
         """Run /health_generate on the underlying SGLang HTTP server.

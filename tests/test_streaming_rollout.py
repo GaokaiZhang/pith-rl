@@ -382,7 +382,7 @@ def test_stream_cancellation_closes_request_and_keeps_prefix(monkeypatch):
     async def get_workers(_url, *, timeout):
         return [{"url": "http://worker:30000"}]
 
-    async def abort_servers(urls):
+    async def abort_servers(urls, **kwargs):
         assert urls == ["http://worker:30000"]
         server_released.set()
 

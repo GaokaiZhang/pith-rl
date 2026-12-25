@@ -14,6 +14,12 @@ DEFAULT_ABORT_TIMEOUT_SECONDS = 180.0
 DEFAULT_CONTROL_REQUEST_TIMEOUT_SECONDS = 10.0
 
 
+def admin_headers(args) -> dict[str, str]:
+    """Bearer token of SGLang's management endpoints. SGLang 1.0 refuses them without one."""
+    key = getattr(args, "sglang_admin_api_key", None)
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 def unregister_worker(router_url: str, worker_url: str, *, timeout: float) -> None:
     """Remove a worker even when its engine actor can no longer answer RPCs."""
     with requests.Session() as client:
@@ -149,9 +155,9 @@ def non_idle_request_details(load: Any) -> list[dict[str, Any]]:
     return details
 
 
-async def _abort_server_once(url: str, request_timeout: float) -> None:
+async def _abort_server_once(url: str, request_timeout: float, headers: dict | None = None) -> None:
     await asyncio.wait_for(
-        post(f"{url}/abort_request", {"abort_all": True}, max_retries=1, timeout=request_timeout),
+        post(f"{url}/abort_request", {"abort_all": True}, max_retries=1, headers=headers, timeout=request_timeout),
         timeout=request_timeout,
     )
 
@@ -169,6 +175,7 @@ async def abort_server_until_idle(
     *,
     timeout: float = DEFAULT_ABORT_TIMEOUT_SECONDS,
     request_timeout: float = DEFAULT_CONTROL_REQUEST_TIMEOUT_SECONDS,
+    headers: dict | None = None,
 ) -> None:
     if timeout <= 0 or request_timeout <= 0:
         raise ValueError("abort and control-request timeouts must be positive")
@@ -196,7 +203,7 @@ async def abort_server_until_idle(
         logger.info(f"Abort request for SGLang server {url}")
         per_request_timeout = min(request_timeout, remaining)
         try:
-            await _abort_server_once(url, per_request_timeout)
+            await _abort_server_once(url, per_request_timeout, headers=headers)
         except Exception as e:
             # Retry within the deadline; a transient abort failure does not
             # prove that the server is either busy or already idle.
@@ -239,11 +246,15 @@ async def abort_servers_until_idle(
     *,
     timeout: float = DEFAULT_ABORT_TIMEOUT_SECONDS,
     request_timeout: float = DEFAULT_CONTROL_REQUEST_TIMEOUT_SECONDS,
+    headers: dict | None = None,
 ) -> None:
     # Let every server finish its own bounded drain, then report all failures.
     # Proceeding after only some servers became idle would make controls unsafe.
     results = await asyncio.gather(
-        *(abort_server_until_idle(url, timeout=timeout, request_timeout=request_timeout) for url in urls),
+        *(
+            abort_server_until_idle(url, timeout=timeout, request_timeout=request_timeout, headers=headers)
+            for url in urls
+        ),
         return_exceptions=True,
     )
     failures = [(url, result) for url, result in zip(urls, results, strict=True) if isinstance(result, BaseException)]
