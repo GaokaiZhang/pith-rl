@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-SLIME_DIR=${SLIME_DIR:-$(cd "$(dirname "$0")" && pwd)}; PITHTRAIN_DIR=${PITHTRAIN_DIR:-$HOME/pith-train}; VENV=$SLIME_DIR/.venv
+SLIME_DIR=${SLIME_DIR:-$(cd "$(dirname "$0")" && pwd)}; PITHTRAIN_DIR=${PITHTRAIN_DIR:-$HOME/pith-train}; VENV=${VENV:-$SLIME_DIR/.venv}
 SP=$VENV/lib/python3.12/site-packages
 SGLANG_VERSION=1.0.1
 SGLANG_ROUTER_WHEEL=https://github.com/zhuzilin/sgl-router/releases/download/v0.3.2-9daabcd/sglang_router-0.3.2-cp38-abi3-manylinux_2_28_x86_64.whl

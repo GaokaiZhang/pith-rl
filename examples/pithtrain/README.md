@@ -25,7 +25,7 @@ git and uv on PATH:
 ```bash
 git clone https://github.com/mlc-ai/pith-train.git ~/pith-train
 git -C ~/pith-train fetch origin pull/154/head && git -C ~/pith-train checkout ff6cad6
-PITHTRAIN_DIR=~/pith-train bash build_pithtrain.sh
+PITHTRAIN_DIR=~/pith-train bash build_pithtrain.sh   # VENV=<dir> builds it elsewhere than .venv
 source .venv/bin/activate
 ```
 
