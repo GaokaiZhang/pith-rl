@@ -10,7 +10,8 @@ def requires_async_cursor(args):
         and not getattr(args, "load_debug_rollout_data", None)
         and getattr(args, "rollout_function_path", None)
         == "slime.rollout.fully_async_rollout.generate_rollout_fully_async"
-        and getattr(args, "data_source_path", None) in (
+        and getattr(args, "data_source_path", None)
+        in (
             "slime.data.data_source.RolloutDataSource",
             "slime.data.data_source.RolloutDataSourceWithBuffer",
         )
@@ -29,7 +30,9 @@ def validate_load(args, loaded_step, hf_import_path=None):
 
 def validate_start_id(args, loaded_step):
     if requires_async_cursor(args) and args.start_rollout_id is not None and args.start_rollout_id != loaded_step:
-        raise ValueError(f"--start-rollout-id={args.start_rollout_id} does not match loaded learner step {loaded_step}")
+        raise ValueError(
+            f"--start-rollout-id={args.start_rollout_id} does not match loaded learner step {loaded_step}"
+        )
 
 
 def validate_async_cursor(state):
