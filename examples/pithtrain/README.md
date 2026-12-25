@@ -17,15 +17,21 @@ checkpoint locations come from the usual slime flags.
 
 ## 1. Build the environment
 
-Clone PithTrain (this release is tested with commit `74e8974`), then build one virtual environment
-holding PithTrain, SGLang and slime. Run it on a compute node inside a CUDA 13 container:
+Clone PithTrain at the head of [mlc-ai/pith-train#154](https://github.com/mlc-ai/pith-train/pull/154)
+(`ff6cad6`, the GLM-4.7-Flash MTP layer this branch trains), then build one virtual environment
+holding PithTrain, SGLang 1.0.1 and slime. Run it on a compute node inside a CUDA 13 container, with
+git and uv on PATH:
 
 ```bash
 git clone https://github.com/mlc-ai/pith-train.git ~/pith-train
-git -C ~/pith-train checkout 74e8974
+git -C ~/pith-train fetch origin pull/154/head && git -C ~/pith-train checkout ff6cad6
 PITHTRAIN_DIR=~/pith-train bash build_pithtrain.sh
 source .venv/bin/activate
 ```
+
+SGLang 1.0 refuses its management endpoints (weight updates, pause, memory release) without an admin
+key. slime makes one per run and passes it to the engines; `--sglang-admin-api-key` sets your own, for
+example the key of external engines.
 
 ## 2. Prepare the workspace
 

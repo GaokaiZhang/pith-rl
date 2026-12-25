@@ -1,5 +1,6 @@
 import argparse
 import logging
+import secrets
 
 from sglang.srt.server_args import ServerArgs
 from sglang_router.launch_router import RouterArgs
@@ -198,6 +199,11 @@ def validate_args(args):
     assert not (
         getattr(args, "sglang_config", None) is not None and getattr(args, "prefill_num_servers", None) is not None
     ), "sglang_config and prefill_num_servers are mutually exclusive. Use server_groups in the YAML config instead."
+
+    # SGLang 1.0 refuses the management endpoints (weight updates, pause, memory release) unless the
+    # server has an admin key, which the engine's requests then carry. One per run when none is given.
+    if hasattr(args, "sglang_admin_api_key") and args.sglang_admin_api_key is None:
+        args.sglang_admin_api_key = secrets.token_urlsafe(32)
 
 
 def sglang_parse_args():

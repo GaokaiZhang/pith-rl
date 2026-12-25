@@ -366,11 +366,11 @@ class UpdateWeightToTensor:
         """
         Send the full model to the engines, one bucket at a time.
 
-        Generation is paused and the engine cache flushed first. The loop steps through iterator
-        rounds, which all ranks share: in each round a rank takes its next parameter, keeps it if it
-        owns it, and sends a bucket when the plan closes one in that round. Ranks with fewer
-        parameters, the stages without the embedding or the output head, stop taking parameters and
-        keep sending.
+        Generation is paused, the engine cache flushed and a weight-update session opened first; the
+        session is closed before generation continues. The loop steps through iterator rounds, which
+        all ranks share: in each round a rank takes its next parameter, keeps it if it owns it, and
+        sends a bucket when the plan closes one in that round. Ranks with fewer parameters, the
+        stages without the embedding or the output head, stop taking parameters and keep sending.
         """
         assert self._engines, "connect_rollout_engines has not run"
         self.weight_version += 1
@@ -388,6 +388,7 @@ class UpdateWeightToTensor:
 
         if dist.get_rank() == 0:
             self._pause_engines()
+            ray.get([engine.begin_weight_update.remote() for engine in self._engines])
         dist.barrier(group=get_gloo_group())
 
         held: dict[str, torch.Tensor] = {}
@@ -411,6 +412,7 @@ class UpdateWeightToTensor:
         if self.args.colocate:
             torch.cuda.empty_cache()
         if dist.get_rank() == 0:
+            ray.get([engine.end_weight_update.remote() for engine in self._engines])
             ray.get([engine.continue_generation.remote() for engine in self._engines])
         dist.barrier(group=get_gloo_group())
         logger.info(f"handed weights v{self.weight_version} to the rollout engines")

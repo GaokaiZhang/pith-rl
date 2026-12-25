@@ -259,13 +259,18 @@ class SGLangEngine(RayActor):
             return
 
         url = f"http://{self.server_host}:{self.server_port}/{endpoint}"
-        response = requests.post(url, json=payload or {}, timeout=timeout)
+        response = requests.post(url, json=payload or {}, headers=self._admin_headers(), timeout=timeout)
         try:
             response.raise_for_status()
         except requests.exceptions.HTTPError as e:
             e.add_note(f"{response.text=}")
             raise
         return response.json()
+
+    def _admin_headers(self) -> dict[str, str]:
+        """Bearer token of the management endpoints. SGLang 1.0 refuses them without one."""
+        key = getattr(self.args, "sglang_admin_api_key", None)
+        return {"Authorization": f"Bearer {key}"} if key else {}
 
     def health_generate(self, timeout: float = 5.0) -> bool:
         """Run /health_generate on the underlying SGLang HTTP server.
@@ -314,6 +319,17 @@ class SGLangEngine(RayActor):
             payload,
         )
 
+    def begin_weight_update(self, selector: str = "all"):
+        """
+        Open the weight-update session SGLang 1.0 requires around update_weights_from_tensor and
+        update_weights_from_distributed. selector names the runners it covers: target, draft or all.
+        """
+        return self._make_request("begin_weight_update", {"selector": selector})
+
+    def end_weight_update(self):
+        """Close the session; the server finalizes the weights it loaded."""
+        return self._make_request("end_weight_update")
+
     def flush_cache(self):
         """Flush the cache of the server."""
         if self.node_rank != 0:
@@ -321,7 +337,9 @@ class SGLangEngine(RayActor):
         # flush cache will not return status_code 200 when there are pending requests
         for _ in range(60):
             try:
-                response = requests.get(f"http://{self.server_host}:{self.server_port}/flush_cache")
+                response = requests.get(
+                    f"http://{self.server_host}:{self.server_port}/flush_cache", headers=self._admin_headers()
+                )
                 if response.status_code == 200:
                     break
                 logger.info(f"Error flushing cache: HTTP {response.status_code} {response.text!r}")
@@ -494,14 +512,20 @@ class SGLangEngine(RayActor):
     def pause_generation(self, mode: str = "abort"):
         if self.node_rank != 0:
             return
-        response = requests.post(f"http://{self.server_host}:{self.server_port}/pause_generation", json={"mode": mode})
+        response = requests.post(
+            f"http://{self.server_host}:{self.server_port}/pause_generation",
+            json={"mode": mode},
+            headers=self._admin_headers(),
+        )
         response.raise_for_status()
         return response
 
     def continue_generation(self):
         if self.node_rank != 0:
             return
-        response = requests.post(f"http://{self.server_host}:{self.server_port}/continue_generation", json={})
+        response = requests.post(
+            f"http://{self.server_host}:{self.server_port}/continue_generation", json={}, headers=self._admin_headers()
+        )
         response.raise_for_status()
         return response
 
@@ -551,6 +575,7 @@ class SGLangEngine(RayActor):
                 "with_stack": with_stack,
                 "record_shapes": record_shapes,
             },
+            headers=self._admin_headers(),
         )
         response.raise_for_status()
         return response
@@ -558,7 +583,9 @@ class SGLangEngine(RayActor):
     def stop_profile(self):
         if self.node_rank != 0:
             return
-        response = requests.post(f"http://{self.server_host}:{self.server_port}/stop_profile", json={})
+        response = requests.post(
+            f"http://{self.server_host}:{self.server_port}/stop_profile", json={}, headers=self._admin_headers()
+        )
         response.raise_for_status()
         return response
 

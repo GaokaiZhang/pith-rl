@@ -1,0 +1,29 @@
+Port of the one hunk of docker/patch/v0.5.20/sglang-deterministic.patch that the PithTrain arm
+uses, to SGLang v1.0.1:
+
+  model_executor/model_runner_components/weight_updater.py: synchronize after loading a
+  flattened-bucket weight update, so the CUDA IPC buffer the trainer owns is not freed while the
+  engine's copies are in flight.
+
+Not carried: docker/patch/v0.5.20/sglang-release_hicache.patch. v1.0.1 releases and resumes memory
+idempotently on its own, and slime does not use its release_hicache option.
+
+diff --git a/python/sglang/srt/model_executor/model_runner_components/weight_updater.py b/python/sglang/srt/model_executor/model_runner_components/weight_updater.py
+index c895f0d..cd4cda8 100644
+--- a/python/sglang/srt/model_executor/model_runner_components/weight_updater.py
++++ b/python/sglang/srt/model_executor/model_runner_components/weight_updater.py
+@@ -531,6 +531,14 @@ class WeightUpdater:
+         # Load the reconstructed tensors using the standard method
+         self.get_model().load_weights(reconstructed_tensors)
+ 
++        # The flattened tensor can be backed by CUDA IPC memory owned by the
++        # training process.  Weight loaders enqueue device-to-device copies,
++        # while the RPC response releases the producer-side IPC buffer.  Make
++        # the copies complete before returning so a following bucket cannot
++        # reuse that storage and corrupt the just-loaded weights.
++        if self.device == "cuda":
++            torch.cuda.synchronize()
++
+         return True, "Success"
+ 
+     @_in_weight_scope
