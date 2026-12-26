@@ -32,6 +32,8 @@ DG_FORCE_BUILD=1 DG_USE_LOCAL_VERSION=0 uv pip install --reinstall-package deep-
 
 # slime's fork of the router, then slime itself. --no-deps suppresses the full requirements.txt
 # union that slime declares, which would pull back everything requirements-pithtrain.txt leaves out.
+# It also skips the router's own dependencies: SGLang brings them all but orjson, which
+# requirements-pithtrain.txt names.
 uv pip install $SGLANG_ROUTER_WHEEL --force-reinstall --no-deps
 uv pip install -e $SLIME_DIR --no-deps
 
@@ -51,6 +53,7 @@ import inspect
 
 import deep_gemm, pithtrain, sglang, sglang_router, torch
 from sglang.srt.model_executor.model_runner_components import weight_updater
+from sglang_router.launch_router import RouterArgs
 from slime.backends.pithtrain_utils.actor import PithTrainRayActor
 from slime.rollout.rm_hub.math_utils import grade_answer_verl
 

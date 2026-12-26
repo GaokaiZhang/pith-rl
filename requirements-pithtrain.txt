@@ -6,6 +6,7 @@ datasets
 httpx[http2]
 memray
 omegaconf
+orjson
 pillow
 psutil
 pylatexenc
