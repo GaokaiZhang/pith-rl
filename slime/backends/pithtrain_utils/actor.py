@@ -358,7 +358,7 @@ class PithTrainRayActor(TrainRayActor):
 
         # Clip the gradients, then step each optimizer and its scheduler. PithTrain can hold several
         # optimizers, such as Muon and AdamW for different parameter groups.
-        gradient_norm = clip_grad_norm(model, args.clip_grad, hsdp_replica=self.cfg.distributed.hsdp_replica)
+        gradient_norm = clip_grad_norm(model, args.clip_grad)
         for optimizer, scheduler in zip(training.optimizers, training.schedulers, strict=True):
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
